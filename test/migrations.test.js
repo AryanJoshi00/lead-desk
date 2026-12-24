@@ -27,3 +27,24 @@ test('notes written before migration 003 keep their text in the content column',
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('migration 005 succeeds on a database that already has duplicate submissions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lead-desk-migrations-'));
+  try {
+    for (const f of ['001_init.sql', '002_notes.sql', '003_notes_content.sql', '004_backfill_note_content.sql']) {
+      copyFileSync(join(MIGRATIONS, f), join(dir, f));
+    }
+    const db = openDb(':memory:');
+    migrate(db, dir);
+    const insert = db.prepare("INSERT INTO leads (name, email, message, submission_id) VALUES ('L', 'l@mail.example', 'Hi', 'dup')");
+    insert.run();
+    insert.run();
+
+    migrate(db);
+
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM leads').get().n, 2, 'no leads are deleted');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM leads WHERE submission_id = 'dup'").get().n, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
