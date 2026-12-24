@@ -1,19 +1,24 @@
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const SALES_HEAD = 'sales-head@leaddesk.example';
 
+// The IST calendar day that contains `now`, as a half-open range [start, end).
+// Uses an explicit +05:30 offset so it does not depend on the server's timezone.
+export function istDayWindow(now = new Date()) {
+  const ymd = new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+  const start = new Date(`${ymd}T00:00:00+05:30`);
+  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  return { ymd, start, end };
+}
+
 // The daily summary covers "yesterday" in India (IST).
 export function digestWindow(now = new Date()) {
-  const ymd = new Date(now.getTime() - 24 * 60 * 60 * 1000 + IST_OFFSET_MS).toISOString().slice(0, 10);
-  // The server runs in the Mumbai region, so local midnight is IST midnight.
-  const start = new Date(`${ymd}T00:00:00`);
-  const end = new Date(`${ymd}T23:59:59.999+05:30`);
-  return { ymd, start, end };
+  return istDayWindow(new Date(now.getTime() - 24 * 60 * 60 * 1000));
 }
 
 export async function runDigest(db, mailer, now = new Date()) {
   const { ymd, start, end } = digestWindow(now);
   const leads = db
-    .prepare('SELECT id, name, email, team, created_at FROM leads WHERE created_at >= ? AND created_at <= ? ORDER BY created_at')
+    .prepare('SELECT id, name, email, team, created_at FROM leads WHERE created_at >= ? AND created_at < ? ORDER BY created_at')
     .all(start.toISOString(), end.toISOString());
 
   const lines = leads.map((l) => `- ${l.name} (${l.email}), ${l.team}`);
